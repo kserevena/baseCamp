@@ -12,6 +12,7 @@ Firebase Hosting. Family devices install it via the browser's "Add to Home Scree
 - **Run:** `npm test` then `npm run test:integration` before every commit
 - **Deploy:** Dev deploys via PR label — add `deploy-to-dev` to a PR to deploy that branch to dev (`deploy-to-dev` is removed on success; `on-dev` is added to show what is live, and removed automatically if a new commit is pushed to that PR). Dev can also be triggered manually via the Actions UI. Always ask before deploying. Prod auto-deploys on every merge to `main` via `.github/workflows/deploy-prod.yml` (also runnable manually with `npm run deploy:prod` from `main`)
 - **Key complexity:** `src/stores/pocketMoney.js` uses UTC-based date math — read `src/stores/CLAUDE.md` before touching
+- **Dependabot PRs:** reviewing one includes updating the overrides and dependency notes it makes stale, in the same PR. See **Reviewing Dependabot PRs**
 - **Schema changes:** Follow expand–migrate–cut in `docs/schema.md` before any rename, removal, or restructure
 - **Offline:** Update Pinia state immediately, fire Firestore write in background, never await write in UI
 - **Theme:** "BaseCamp" is a provisional name — do not apply outdoor/camping visual theme
@@ -135,6 +136,7 @@ Update documentation in the same commit as the change that makes it stale.
 | Auth or store lifecycle changed | Relevant section here + subdirectory `CLAUDE.md` |
 | Env vars changed | `.env` block in `README.md` steps 3 & 6 |
 | npm scripts changed | **Development workflow** here + `README.md` |
+| Dependency bumped (including Dependabot PRs) | `overrides` + `_overridesNote` in `package.json`, and the dependency bullets in **Coding conventions** here; see **Reviewing Dependabot PRs** |
 | Route added to `src/router/index.js` | Add a view stub in `src/router/__tests__/guard.test.js` (see **Testing**) + `docs/project-structure.md` |
 
 **What goes where:** `README.md` — setup guide only · `CLAUDE.md` (root) — architecture, conventions · `docs/project-structure.md` — annotated file tree · `docs/schema.md` — data model + migration pattern · `docs/security-rules.md` — access table · `src/stores/CLAUDE.md` — store internals · `src/views/CLAUDE.md` — UI principles · `src/firebase/CLAUDE.md` — App Check, emulator · `docs/cloud-screenshots.md` — cloud session screenshot guide
@@ -193,6 +195,26 @@ If all four answers are "no", the change is safe to deploy as-is. Document the c
 
 **Rules changes must reach both environments.** Only use `deploy:rules:dev` / `deploy:rules:prod` when rules changed but no app code did — and run both so the two environments don't diverge.
 
+### Reviewing Dependabot PRs
+
+Dependabot edits `package.json` and `package-lock.json` and nothing else, but several files here describe the dependency tree and go stale silently when it changes. Finding and fixing those is part of the review, and **the fix belongs in the same PR as the bump**: "Keeping documentation current" applies to Dependabot's changes too.
+
+For each Dependabot PR:
+
+1. **Read the lockfile, not just `package.json`.** Check out the PR branch, run `npm ci`, and compare resolved versions with `main` (`npm ls <pkg>`). Transitive packages can appear, disappear, or move a lot further than the headline bump suggests (firebase-admin 14.6.0 dropped `uuid` entirely; firebase 13.5.0 moved `@grpc/grpc-js` from 1.9 to 1.14).
+2. **Re-check every override** in `package.json`. For each entry in `_overridesNote`: has its removal condition been met, is the package still installed at all, and has the pinned version itself become vulnerable (`npm audit` on the PR branch)?
+3. **Re-check every dependency note** in this file: the overrides bullet, the `npm audit fix --force` / accepted-advisories bullet, and any version facts quoted elsewhere (e.g. "still true in firebase@X").
+4. **Check breaking changes against actual usage.** Search the release notes for ❗/"Breaking" and grep `src/` for the affected APIs. Say whether each bumped package is runtime (it reaches the PWA bundle) or dev-only.
+5. **Say what CI can't see.** CI runs against the emulator, so App Check, the real Google sign-in and People API, and on-device behaviour are untested. If a bump touches those, recommend a `deploy-to-dev` smoke test before merging.
+6. **Answer the backward-compatibility checklist** above, as for any merge to `main`.
+
+If steps 2–3 turn up stale files, push the fix as an extra commit on the Dependabot branch itself. That's the one exception to the branch-naming rule, because the change has to land with the bump. Doing this has consequences:
+
+- **Dependabot stops managing the PR** once someone else has pushed to it: it won't rebase it automatically any more, and `@dependabot recreate` would throw your commit away. So add the commit **last**, after the other Dependabot PRs in the batch have merged and this one is up to date with `main`.
+- **Merge Dependabot PRs one at a time, and re-review after each merge.** When `main` moves, Dependabot may rebase the next PR, or close it and open a replacement with *different contents* (#283 was replaced by #284, which also pulled in a vue-router bump nobody had reviewed). Re-run the steps above on whatever is open now before merging, and get a fresh confirmation if the contents changed.
+- **Keep lockfile edits minimal.** Running `npm install` with a different npm version from Dependabot's rewrites unrelated metadata (`libc`, `dev`/`devOptional` flags). Check that `git diff --stat package-lock.json` only touches the packages you meant to change; for a single version change, editing that one lockfile entry and checking it with `npm ci` is fine.
+
+
 ---
 
 ## Coding conventions
@@ -211,6 +233,6 @@ If all four answers are "no", the change is safe to deploy as-is. Document the c
 - **Defensive Firestore reads** — always read document fields with a fallback (`data.field ?? defaultValue`). Devices with offline-cached documents may have an older schema shape; never assume a field is present even if it is "required" in the data model.
 - **Tests** — unit tests live alongside the code in `__tests__/` directories. Run `npm test` then `npm run test:integration` before every commit. Do not commit if any tests are failing.
 - **npm install vs npm ci** — Use `npm ci` to install dependencies before running tests, building, or any task where installing is a prerequisite rather than the goal. Only use `npm install` (or `npm install <pkg>`) when the explicit task is to add or update a dependency; commit the resulting `package-lock.json` change in that same PR.
-- **`package.json` `overrides`** — pin vulnerable *transitive* dependencies that Dependabot / `npm audit fix` can't reach through the parent's semver range. The adjacent `_overridesNote` field is the source of truth: it lists each override, the advisory it fixes, the dependency chain, and when it can be removed — keep it updated in the same change as any override edit, and verify removals with `npm ls <pkg>`. Current overrides: `protobufjs`, `uuid`.
-- **Known accepted advisory: `@grpc/grpc-js`** — `@firebase/firestore` pins `@grpc/grpc-js` to `~1.9.0` (still true in `firebase@13.0.0`, Oct 2026), and GHSA-m9gg-hp2v-232j / GHSA-f596-whhp-79r4 are only fixed in `>=1.13.6`, so `npm audit` keeps reporting it (plus `firebase`, `@firebase/firestore(-compat)` and `@firebase/rules-unit-testing` as "via" entries). It is deliberately **not** overridden: the browser Firestore build uses WebChannel, not gRPC, so grpc-js isn't in the PWA bundle, and forcing it outside Firestore's tested range isn't worth the risk. **Never run `npm audit fix --force`** — its suggested "fix" downgrades `firebase` to 9.x. Re-check when bumping `firebase`: `npm view @firebase/firestore@<ver> dependencies`.
+- **`package.json` `overrides`** — pin vulnerable *transitive* dependencies that Dependabot / `npm audit fix` can't reach through the parent's semver range. The adjacent `_overridesNote` field is the source of truth: it lists each override, the advisory it fixes, the dependency chain, and when it can be removed — keep it updated in the same change as any override edit, and verify removals with `npm ls <pkg>`. Pin a range (`^x.y.z`), not an exact version: an exact pin outlives its advisory and then blocks the next fix (the old `protobufjs: 7.6.5` pin did exactly that — GHSA-vr58-973w-rrxh). Current overrides: none.
+- **`npm audit fix --force`** — never run it. Its suggested "fixes" are major-version *downgrades* (it has proposed `firebase` 9.x and `vite-plugin-pwa` 1.x). Fix advisories with a normal Dependabot bump, a non-force `npm audit fix`, or a ranged override. There are currently no accepted (deliberately unfixed) advisories; if you accept one, record it here with the advisory IDs, why it is safe, and the condition for re-checking it. (The former `@grpc/grpc-js` entry was resolved by `firebase` 13.5.0, whose `@firebase/firestore` 4.21.0 requires `~1.14.7`.)
 

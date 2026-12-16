@@ -43,9 +43,6 @@
     "vite-plugin-vuetify": "^2.1.1",
     "vitest": "^5.0.3"
   },
-  "overrides": {
-    "protobufjs": "7.6.5",
-    "uuid": "^11.1.1"
-  },
-  "_overridesNote": "protobufjs pinned to fix GHSA-j3f2-48v5-ccww (DoS via infinite loop in .proto option parsing). Transitive dependency: firebase → @firebase/firestore → @grpc/proto-loader. Can be removed once @grpc/proto-loader requires protobufjs>=7.6.5. Verify with: npm ls protobufjs. uuid pinned to fix GHSA-w5hq-g745-h8pq (missing buffer bounds check). Transitive dependency: firebase-admin → @google-cloud/storage → gaxios/teeny-request. Can be removed once Google Cloud SDK updates uuid."
+  "overrides": {},
+  "_overridesNote": "No overrides are currently needed. Use overrides only to pin a vulnerable transitive dependency that the parent's semver range cannot reach; for each one, record here the advisory it fixes, the dependency chain, a removal condition and a `npm ls <pkg>` check. Prefer a range (\"^x.y.z\") over an exact version, so the pin cannot itself block a later security fix. History: protobufjs (GHSA-j3f2-48v5-ccww) and uuid (GHSA-w5hq-g745-h8pq) overrides removed Dec 2026 — uuid is no longer installed after firebase-admin 14.6.0, and the exact protobufjs 7.6.5 pin had become vulnerable itself (GHSA-vr58-973w-rrxh, GHSA-85hq-9rm8-3w8q) while every dependent accepts ^7.x."
 }
